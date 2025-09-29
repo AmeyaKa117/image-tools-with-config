@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Image Edit / Merge — Minimal</title>
+  <style>
+    :root {
+      --bg: #0b0c0f; --panel: #14161a; --muted: #9aa4b2; --text: #e6e9ef;
+      --accent: #4c8dff; --border: #242832; --radius: 14px;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial; background: #0b0c0f; color: var(--text); }
+    header { position: sticky; top: 0; z-index: 10; background: #0b0c0fCC; backdrop-filter: blur(8px); border-bottom: 1px solid #1c2030; }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 18px 20px; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    .panel { background: #121418; border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
+    .panel h2 { margin: 0 0 8px; font-size: 18px; }
+    label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 6px; }
+    input[type="file"], textarea, input[type="url"] { width: 100%; padding: 10px 12px; background: #0d0f13; color: var(--text); border: 1px solid var(--border); border-radius: 10px; }
+    textarea { min-height: 80px; resize: vertical; }
+    .btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 10px; background: #1a1f2a; border: 1px solid #2a2f3a; color: #dbe4ff; cursor: pointer; text-decoration: none; }
+    .btn.secondary { background: #10131a; color: #cbd5e1; }
+    .btn:disabled { opacity: .6; cursor: not-allowed; }
+    .dropzone { border: 1px dashed #2a3140; border-radius: 10px; padding: 16px; text-align: center; background: #0c0f14; color: #9aa4b2; }
+    .dropzone.drag { border-color: var(--accent); color: #cfe0ff; background: #0d1422; }
+    .thumbs { display: grid; grid-template-columns: 72px 1fr; gap: 10px; align-items: center; }
+    .thumb { width: 72px; height: 72px; border-radius: 8px; overflow: hidden; background:#0c0f14; border: 1px solid var(--border); display:flex; align-items:center; justify-content:center; }
+    .thumb img { max-width:100%; max-height:100%; display:block; }
+    .filemeta { font-size: 12px; color: var(--muted); line-height: 1.4; }
+    .out { margin-top: 12px; }
+    .out .imgwrap { background:#0c0f14; border:1px solid var(--border); border-radius:12px; padding:8px; text-align:center; min-height: 160px; display:flex; align-items:center; justify-content:center; }
+    .out img { max-width:100%; border-radius: 10px; display:none; }
+    .empty { color:#7c8696; font-size: 13px; }
+    .toast { position: fixed; right: 20px; bottom: 20px; background: #0f1115; border: 1px solid var(--border); color: #e7ecf5; padding: 10px 12px; border-radius: 10px; display:none; }
+    .toast.show { display:block; }
+    .folder { display:none; margin-top: 16px; }
+    .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+    .grid .cell { background:#0c0f14; border:1px solid var(--border); border-radius:10px; padding:6px; }
+    .grid .cell img { width:100%; height:120px; object-fit:cover; border-radius:6px; display:block; }
+    @media (max-width:960px){ .row{ grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap" style="display:flex; gap:12px; align-items:center; justify-content:space-between;">
+      <div style="font-weight:800; letter-spacing:.3px;">🖼️ Image Edit / Merge — Minimal</div>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <label for="apiBase" style="margin:0; color:#9aa4b2; font-size:12px;">API Base</label>
+        <input id="apiBase" type="url" placeholder="http://localhost:8000" style="width:280px"/>
+        <button class="btn" id="saveBase">Save</button>
+        <button class="btn secondary" id="toggleFolder">Open folder (0)</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap" style="padding-bottom: 60px;">
+    <div class="row">
+      <!-- EDIT ONE IMAGE -->
+      <section class="panel" id="editPanel">
+        <h2>Edit one image</h2>
+        <label>Image</label>
+        <div class="dropzone" id="editDrop">Drop image or click to select</div>
+        <input id="editFile" type="file" accept="image/*" style="display:none" />
+        <div class="thumbs">
+          <div class="thumb" id="editThumb"><span class="empty">No file</span></div>
+          <div class="filemeta" id="editMeta"></div>
+        </div>
+
+        <label>Prompt</label>
+        <textarea id="editPrompt" placeholder="fix posture; add gentle snow; brighten midtones"></textarea>
+
+        <div style="display:flex; gap:10px; align-items:center; margin-top:12px;">
+          <button class="btn" id="btnEdit">Generate</button>
+          <button class="btn secondary" id="btnEditReset">Reset</button>
+          <span id="editStatus" style="font-size:12px; color:#9aa4b2;"></span>
+        </div>
+
+        <!-- fixed result spot (starts empty) -->
+        <div class="out" id="editOut">
+          <div class="imgwrap">
+            <span class="empty" id="editEmpty">Result will appear here</span>
+            <img id="editImg" alt="Edited output"/>
+          </div>
+          <div style="display:flex; gap:10px; margin-top:10px;">
+            <a class="btn" id="editDownload" download style="display:none">Download</a>
+            <a class="btn secondary" id="editOpen" target="_blank" rel="noreferrer noopener" style="display:none">Open image</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- MERGE TWO IMAGES -->
+      <section class="panel" id="mergePanel">
+        <h2>Merge two images</h2>
+
+        <label>Image A</label>
+        <div class="dropzone" id="mergeDropA">Drop image A or click</div>
+        <input id="mergeFileA" type="file" accept="image/*" style="display:none" />
+        <div class="thumbs">
+          <div class="thumb" id="mergeThumbA"><span class="empty">No file</span></div>
+          <div class="filemeta" id="mergeMetaA"></div>
+        </div>
+
+        <label>Image B</label>
+        <div class="dropzone" id="mergeDropB">Drop image B or click</div>
+        <input id="mergeFileB" type="file" accept="image/*" style="display:none" />
+        <div class="thumbs">
+          <div class="thumb" id="mergeThumbB"><span class="empty">No file</span></div>
+          <div class="filemeta" id="mergeMetaB"></div>
+        </div>
+
+        <label>Prompt</label>
+        <textarea id="mergePrompt" placeholder="place subject from A into scene B; match lighting; add contact shadow"></textarea>
+
+        <div style="display:flex; gap:10px; align-items:center; margin-top:12px;">
+          <button class="btn" id="btnMerge">Generate</button>
+          <button class="btn secondary" id="btnMergeReset">Reset</button>
+          <span id="mergeStatus" style="font-size:12px; color:#9aa4b2;"></span>
+        </div>
+
+        <!-- fixed result spot (starts empty) -->
+        <div class="out" id="mergeOut">
+          <div class="imgwrap">
+            <span class="empty" id="mergeEmpty">Result will appear here</span>
+            <img id="mergeImg" alt="Merged output"/>
+          </div>
+          <div style="display:flex; gap:10px; margin-top:10px;">
+            <a class="btn" id="mergeDownload" download style="display:none">Download</a>
+            <a class="btn secondary" id="mergeOpen" target="_blank" rel="noreferrer noopener" style="display:none">Open image</a>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- session folder / gallery -->
+    <section class="panel folder" id="folderPanel">
+      <h2>Folder (this session)</h2>
+      <div class="grid" id="folderGrid"></div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  // ------- config -------
+  const apiBaseInput = document.getElementById('apiBase');
+  const saveBaseBtn = document.getElementById('saveBase');
+  const toggleFolderBtn = document.getElementById('toggleFolder');
+  const folderPanel = document.getElementById('folderPanel');
+  const folderGrid = document.getElementById('folderGrid');
+  const toast = document.getElementById('toast');
+
+  const state = {
+    apiBase: localStorage.getItem('apiBase') || location.origin,
+    outputs: [] // {obj, url, name}
+  };
+  apiBaseInput.value = state.apiBase;
+
+  saveBaseBtn.addEventListener('click', () => {
+    const url = apiBaseInput.value.trim().replace(/\/$/, '');
+    if (!/^https?:\/\//.test(url) && url !== '') { showToast('Enter a valid http(s) URL.'); return; }
+    state.apiBase = url || location.origin;
+    localStorage.setItem('apiBase', state.apiBase);
+    showToast('Saved.');
+  });
+
+  toggleFolderBtn.addEventListener('click', () => {
+    const open = folderPanel.style.display !== 'none';
+    folderPanel.style.display = open ? 'none' : 'block';
+    toggleFolderBtn.textContent = (open ? 'Open folder' : 'Close folder') + ` (${state.outputs.length})`;
+  });
+  folderPanel.style.display = 'none';
+
+  function showToast(msg){ toast.textContent = msg; toast.classList.add('show'); setTimeout(()=>toast.classList.remove('show'), 2200); }
+  function prettyBytes(n){ if(n<1024) return `${n} B`; const kb=n/1024; if(kb<1024) return `${kb.toFixed(1)} KB`; const mb=kb/1024; return `${mb.toFixed(2)} MB`; }
+  const OK_TYPES = new Set(['image/png','image/jpeg','image/webp']);
+
+  function thumb(containerEl, metaEl, file){
+    containerEl.innerHTML = '';
+    const url = URL.createObjectURL(file);
+    const img = document.createElement('img'); img.src = url; img.alt = 'selected';
+    const box = document.createElement('div'); box.className = 'thumb'; box.appendChild(img);
+    containerEl.appendChild(box);
+    metaEl.textContent = `${file.name} — ${file.type || 'image'} — ${prettyBytes(file.size)}`;
+  }
+
+  function addToFolder(objUrl, linkUrl, name){
+    state.outputs.unshift({obj: objUrl, url: linkUrl, name});
+    renderFolder();
+  }
+  function renderFolder(){
+    folderGrid.innerHTML = '';
+    state.outputs.forEach((o, i) => {
+      const cell = document.createElement('div'); cell.className = 'cell';
+      const img = document.createElement('img'); img.src = o.obj; img.alt = o.name || `output_${i}`;
+      const a = document.createElement('a'); a.className = 'btn'; a.style.marginTop = '6px'; a.textContent = 'Open image'; a.href = o.url; a.target = '_blank';
+      cell.appendChild(img); cell.appendChild(a); folderGrid.appendChild(cell);
+    });
+    toggleFolderBtn.textContent = (folderPanel.style.display === 'none' ? 'Open folder' : 'Close folder') + ` (${state.outputs.length})`;
+  }
+
+  // ------- dropzone helper -------
+  function makeDropzone(boxEl, inputEl, onFiles){
+    ['dragenter','dragover'].forEach(ev => boxEl.addEventListener(ev, e => { e.preventDefault(); e.stopPropagation(); boxEl.classList.add('drag'); }));
+    ['dragleave','drop'].forEach(ev => boxEl.addEventListener(ev, e => { e.preventDefault(); e.stopPropagation(); boxEl.classList.remove('drag'); }));
+    boxEl.addEventListener('drop', e => onFiles(e.dataTransfer.files));
+    boxEl.addEventListener('click', () => inputEl.click());
+    inputEl.addEventListener('change', () => onFiles(inputEl.files));
+  }
+  function ensureValid(file){ if(!file) return 'No file'; if(!OK_TYPES.has(file.type)) return `Unsupported type: ${file.type||'unknown'}`; return null; }
+
+  // ------- EDIT -------
+  const editDrop = document.getElementById('editDrop');
+  const editFile = document.getElementById('editFile');
+  const editThumb = document.getElementById('editThumb');
+  const editMeta = document.getElementById('editMeta');
+  const editPrompt = document.getElementById('editPrompt');
+  const btnEdit = document.getElementById('btnEdit');
+  const editStatus = document.getElementById('editStatus');
+  const editImg = document.getElementById('editImg');
+  const editEmpty = document.getElementById('editEmpty');
+  const editDownload = document.getElementById('editDownload');
+  const editOpen = document.getElementById('editOpen');
+
+  makeDropzone(editDrop, editFile, (files)=>{
+    const f = files[0]; const err = ensureValid(f); if(err){ showToast(err); return; }
+    thumb(editThumb, editMeta, f);
+  });
+
+  btnEdit.addEventListener('click', async ()=>{
+    const f = editFile.files[0]; const p = editPrompt.value.trim();
+    if(!f){ showToast('Pick an image'); return; }
+    if(!p){ showToast('Write a prompt'); return; }
+    try{
+      // multipart directly to /v1/edit
+      const fd = new FormData(); fd.append('file', f); fd.append('prompt', p);
+      editStatus.textContent = 'Generating…';
+      const r = await fetch(state.apiBase + '/v1/edit', { method:'POST', body: fd });
+      if(!r.ok){ editStatus.textContent = await r.text(); return; }
+      const res = await r.json();
+      const url = res.url || (state.apiBase + '/v1/outputs/' + res.output_id);
+      const imgBlob = await (await fetch(url)).blob();
+      const obj = URL.createObjectURL(imgBlob);
+
+      // populate fixed spot
+      editImg.src = obj; editImg.style.display = 'block';
+      editEmpty.style.display = 'none';
+      editDownload.href = obj; editDownload.download = (res.output_id || 'edited') + '.png'; editDownload.style.display = 'inline-flex';
+      editOpen.href = url; editOpen.style.display = 'inline-flex';
+      editStatus.textContent = 'Done';
+
+      addToFolder(obj, url, res.output_id || 'edited');
+    } catch(e){
+      editStatus.textContent = String(e.message || e);
+    }
+  });
+
+  document.getElementById('btnEditReset').addEventListener('click', ()=>{
+    editFile.value=''; editThumb.innerHTML='<span class="empty">No file</span>'; editMeta.textContent='';
+    editPrompt.value=''; editStatus.textContent='';
+    editImg.removeAttribute('src'); editImg.style.display='none'; editEmpty.style.display='inline';
+    editDownload.style.display='none'; editOpen.style.display='none';
+  });
+
+  // ------- MERGE -------
+  const mergeDropA = document.getElementById('mergeDropA');
+  const mergeFileA = document.getElementById('mergeFileA');
+  const mergeThumbA = document.getElementById('mergeThumbA');
+  const mergeMetaA = document.getElementById('mergeMetaA');
+
+  const mergeDropB = document.getElementById('mergeDropB');
+  const mergeFileB = document.getElementById('mergeFileB');
+  const mergeThumbB = document.getElementById('mergeThumbB');
+  const mergeMetaB = document.getElementById('mergeMetaB');
+
+  const mergePrompt = document.getElementById('mergePrompt');
+  const btnMerge = document.getElementById('btnMerge');
+  const mergeStatus = document.getElementById('mergeStatus');
+  const mergeImg = document.getElementById('mergeImg');
+  const mergeEmpty = document.getElementById('mergeEmpty');
+  const mergeDownload = document.getElementById('mergeDownload');
+  const mergeOpen = document.getElementById('mergeOpen');
+
+  makeDropzone(mergeDropA, mergeFileA, (files)=>{ const f=files[0]; const err=ensureValid(f); if(err){ showToast(err); return; } thumb(mergeThumbA, mergeMetaA, f); });
+  makeDropzone(mergeDropB, mergeFileB, (files)=>{ const f=files[0]; const err=ensureValid(f); if(err){ showToast(err); return; } thumb(mergeThumbB, mergeMetaB, f); });
+
+  btnMerge.addEventListener('click', async ()=>{
+    const a = mergeFileA.files[0], b = mergeFileB.files[0]; const p = mergePrompt.value.trim();
+    if(!a || !b){ showToast('Pick both images'); return; }
+    if(!p){ showToast('Write a prompt'); return; }
+    try{
+      const fd = new FormData(); fd.append('image_a', a); fd.append('image_b', b); fd.append('prompt', p);
+      mergeStatus.textContent = 'Generating…';
+      const r = await fetch(state.apiBase + '/v1/merge', { method:'POST', body: fd });
+      if(!r.ok){ mergeStatus.textContent = await r.text(); return; }
+      const res = await r.json();
+      const url = res.url || (state.apiBase + '/v1/outputs/' + res.output_id);
+      const imgBlob = await (await fetch(url)).blob();
+      const obj = URL.createObjectURL(imgBlob);
+
+      mergeImg.src = obj; mergeImg.style.display='block';
+      mergeEmpty.style.display = 'none';
+      mergeDownload.href = obj; mergeDownload.download = (res.output_id || 'merged') + '.png'; mergeDownload.style.display='inline-flex';
+      mergeOpen.href = url; mergeOpen.style.display='inline-flex';
+      mergeStatus.textContent = 'Done';
+
+      addToFolder(obj, url, res.output_id || 'merged');
+    } catch(e){
+      mergeStatus.textContent = String(e.message || e);
+    }
+  });
+
+  document.getElementById('btnMergeReset').addEventListener('click', ()=>{
+    mergeFileA.value=''; mergeThumbA.innerHTML='<span class="empty">No file</span>'; mergeMetaA.textContent='';
+    mergeFileB.value=''; mergeThumbB.innerHTML='<span class="empty">No file</span>'; mergeMetaB.textContent='';
+    mergePrompt.value=''; mergeStatus.textContent='';
+    mergeImg.removeAttribute('src'); mergeImg.style.display='none'; mergeEmpty.style.display='inline';
+    mergeDownload.style.display='none'; mergeOpen.style.display='none';
+  });
+})();
+</script>
+</body>
+</html>
+
